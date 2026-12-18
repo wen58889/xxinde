@@ -168,15 +168,15 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
         sx: {
           bgcolor: '#1e2a3a',
           color: colors.text,
-          width: 420,
-          maxHeight: '80vh',
+          width: 640,
+          maxHeight: '88vh',
           borderRadius: 2,
           border: '1px solid #334',
         },
       }}
     >
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1 }}>
-        <Typography fontWeight="bold" fontSize={16} color={colors.highlight}>
+        <Typography fontWeight="bold" fontSize={18} color={colors.highlight}>
           图色测试 (模板匹配)
         </Typography>
         <IconButton size="small" onClick={onClose} sx={{ color: '#aaa' }}>
@@ -186,7 +186,7 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
       <DialogContent sx={{ pt: 0 }}>
         {/* Threshold slider */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-          <Typography fontSize={13} sx={{ whiteSpace: 'nowrap' }}>匹配阈值:</Typography>
+          <Typography fontSize={15} sx={{ whiteSpace: 'nowrap' }}>匹配阈值:</Typography>
           <Slider
             value={threshold}
             onChange={(_, v) => setThreshold(v as number)}
@@ -195,7 +195,7 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
             step={0.01}
             sx={{ color: colors.highlight, flex: 1 }}
           />
-          <Typography fontSize={13} fontWeight="bold" sx={{ minWidth: 36 }}>
+          <Typography fontSize={15} fontWeight="bold" sx={{ minWidth: 44 }}>
             {threshold.toFixed(2)}
           </Typography>
         </Box>
@@ -207,13 +207,13 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
           p: 1.5,
           mb: 2,
         }}>
-          <Typography fontSize={13} fontWeight="bold" sx={{ mb: 1 }}>
+          <Typography fontSize={15} fontWeight="bold" sx={{ mb: 1 }}>
             本地素材 (右键点击素材进行操作)
           </Typography>
 
           {/* App folder tabs + actions */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1, flexWrap: 'wrap' }}>
-            <Typography fontSize={12} color="text.secondary">点击文件夹展开</Typography>
+            <Typography fontSize={13} color="text.secondary">点击文件夹展开</Typography>
             <Box sx={{ flex: 1 }} />
             {newFolderMode ? (
               <Box sx={{ display: 'flex', gap: 0.5 }}>
@@ -247,10 +247,10 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
             {Object.keys(apps).map((app) => (
               <Button
                 key={app}
-                size="small"
+                size="medium"
                 variant={selectedApp === app ? 'contained' : 'outlined'}
                 onClick={() => { setSelectedApp(app); setSelectedFile('') }}
-                sx={{ fontSize: 11, minWidth: 'auto', px: 1, py: 0.2 }}
+                sx={{ fontSize: 13, minWidth: 'auto', px: 1.5, py: 0.4 }}
               >
                 {app}
               </Button>
@@ -261,9 +261,9 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
           {selectedApp && (
             <Box sx={{ mb: 1 }}>
               <Button
-                size="small" variant="outlined" component="label"
-                startIcon={<UploadFileIcon sx={{ fontSize: 14 }} />}
-                sx={{ fontSize: 11, py: 0.2 }}
+                size="medium" variant="outlined" component="label"
+                startIcon={<UploadFileIcon sx={{ fontSize: 18 }} />}
+                sx={{ fontSize: 13, py: 0.5 }}
               >
                 上传模板图
                 <input ref={fileInputRef} type="file" hidden accept="image/*" onChange={handleUpload} />
@@ -275,13 +275,13 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
           {loading ? (
             <Box sx={{ py: 2, textAlign: 'center' }}><CircularProgress size={20} /></Box>
           ) : currentIcons.length > 0 ? (
-            <Box sx={{ maxHeight: 240, overflow: 'auto' }}>
-              <Table size="small" sx={{ '& td, & th': { borderColor: '#334', py: 0.5, px: 1 } }}>
+            <Box sx={{ maxHeight: 420, overflow: 'auto' }}>
+              <Table size="small" sx={{ '& td, & th': { borderColor: '#334', py: 0.75, px: 1 } }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ fontSize: 12, fontWeight: 'bold', color: colors.highlight, width: 50 }}>类型</TableCell>
-                    <TableCell sx={{ fontSize: 12, fontWeight: 'bold', color: colors.highlight }}>名称</TableCell>
-                    <TableCell sx={{ fontSize: 12, fontWeight: 'bold', color: colors.highlight, width: 60 }}>大小</TableCell>
+                    <TableCell sx={{ fontSize: 14, fontWeight: 'bold', color: colors.highlight, width: 68 }}>类型</TableCell>
+                    <TableCell sx={{ fontSize: 14, fontWeight: 'bold', color: colors.highlight }}>名称</TableCell>
+                    <TableCell sx={{ fontSize: 14, fontWeight: 'bold', color: colors.highlight, width: 64 }}>大小</TableCell>
                     <TableCell sx={{ width: 30 }} />
                   </TableRow>
                 </TableHead>
@@ -301,8 +301,9 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
                     >
                       <TableCell>
                         <Box sx={{
-                          width: 32, height: 32, borderRadius: 0.5,
+                          width: 56, height: 56, borderRadius: 0.5,
                           overflow: 'hidden', border: '1px solid #444',
+                          bgcolor: '#000',
                         }}>
                           <img
                             src={templateIconsApi.get(selectedApp, icon.name)}
@@ -314,7 +315,7 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
                       </TableCell>
                       <TableCell>
                         <Typography
-                          fontSize={12}
+                          fontSize={14}
                           fontWeight={selectedFile === icon.name ? 'bold' : 'normal'}
                           color={selectedFile === icon.name ? '#ff9100' : 'inherit'}
                         >
@@ -322,18 +323,18 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <Typography fontSize={11} color="text.secondary">
+                        <Typography fontSize={13} color="text.secondary">
                           {formatSize(icon.size)}
                         </Typography>
                       </TableCell>
                       <TableCell>
                         <Tooltip title="删除">
                           <IconButton
-                            size="small"
+                            size="medium"
                             onClick={(e) => { e.stopPropagation(); handleDelete(selectedApp, icon.name) }}
-                            sx={{ p: 0.3 }}
+                            sx={{ p: 0.5 }}
                           >
-                            <DeleteIcon sx={{ fontSize: 14, color: '#666' }} />
+                            <DeleteIcon sx={{ fontSize: 18, color: '#666' }} />
                           </IconButton>
                         </Tooltip>
                       </TableCell>
@@ -343,7 +344,7 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
               </Table>
             </Box>
           ) : (
-            <Typography fontSize={12} color="text.secondary" sx={{ py: 1, textAlign: 'center' }}>
+            <Typography fontSize={13} color="text.secondary" sx={{ py: 1.5, textAlign: 'center' }}>
               {selectedApp ? '暂无模板图，请上传或从截图裁剪' : '请选择文件夹'}
             </Typography>
           )}
@@ -358,8 +359,8 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
           sx={{
             bgcolor: colors.highlight,
             fontWeight: 'bold',
-            py: 1,
-            fontSize: 14,
+            py: 1.25,
+            fontSize: 16,
             '&:hover': { bgcolor: '#007acc' },
           }}
         >

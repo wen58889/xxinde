@@ -78,6 +78,10 @@ def detect(screenshot: bytes, orientation: str = "portrait") -> list[dict]:
 
 def warmup() -> None:
     try:
-        _get_model()
+        model = _get_model()
+        # 预热一次小图预测，初始化 GPU/cuDNN，消除首次真实检测的首帧开销
+        dummy = np.zeros((640, 640, 3), dtype=np.uint8)
+        model.predict(dummy, verbose=False)
+        logger.info("YOLO warm-up predict done")
     except Exception as e:  # noqa: BLE001
         logger.warning("YOLO warmup skipped: %s", e)

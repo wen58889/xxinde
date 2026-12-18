@@ -9,6 +9,7 @@ import { useLogStore } from '../../stores/logStore'
 import { templateIconsApi, devicesApi } from '../../api/devices'
 
 const LONG_PRESS_MS = 400
+// (reserved)
 
 interface Props {
   onCoordClick?: (px: number, py: number) => void
@@ -34,8 +35,7 @@ export default function PhonePreview({ onCoordClick }: Props) {
 
   const [fetchLoading, setFetchLoading] = useState(false)
 
-  // Long-press crop state
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // crop/drag state
   const mouseDownCoords = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null)
   const [isCropping, setIsCropping] = useState(false)
   const [cropStart, setCropStart] = useState<{ x: number; y: number } | null>(null)
@@ -151,30 +151,23 @@ export default function PhonePreview({ onCoordClick }: Props) {
     return { x: Math.max(0, Math.min(fit.imgW, px)), y: Math.max(0, Math.min(fit.imgH, py)) }
   }, [getFit])
 
-  // --- Mouse interaction: short click = coordinate, long-press drag = crop ---
+  // --- 鼠标交互: 左键=取坐标; 中键(按住滚轮)=截图存模板素材(单击存整帧, 拖动框选) ---
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return
     const coords = screenToPixel(e.clientX, e.clientY)
     if (!coords) return
-    mouseDownCoords.current = { ...coords, cx: e.clientX, cy: e.clientY }
-    longPressTimer.current = setTimeout(() => {
+    if (e.button === 1) {
       setIsCropping(true)
       setCropStart(coords)
       setCropEnd(coords)
-      addLog('长按截图模式：拖动选择区域', 'info')
-    }, LONG_PRESS_MS)
-    e.preventDefault()
-  }, [screenToPixel, addLog])
+      e.preventDefault()
+      return
+    }
+    if (e.button !== 0) return
+    mouseDownCoords.current = { ...coords, cx: e.clientX, cy: e.clientY }
+  }, [screenToPixel])
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (longPressTimer.current && mouseDownCoords.current) {
-      const dx = Math.abs(e.clientX - mouseDownCoords.current.cx)
-      const dy = Math.abs(e.clientY - mouseDownCoords.current.cy)
-      if (dx > 5 || dy > 5) {
-        clearTimeout(longPressTimer.current)
-        longPressTimer.current = null
-      }
-    }
+
     if (isCropping) {
       const coords = screenToPixel(e.clientX, e.clientY)
       if (coords) setCropEnd(coords)
@@ -182,26 +175,30 @@ export default function PhonePreview({ onCoordClick }: Props) {
   }, [isCropping, screenToPixel])
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current)
-      longPressTimer.current = null
-    }
     if (isCropping && cropStart && cropEnd) {
       setIsCropping(false)
+      const fit = getFit()
       const x1 = Math.min(cropStart.x, cropEnd.x)
       const y1 = Math.min(cropStart.y, cropEnd.y)
       const x2 = Math.max(cropStart.x, cropEnd.x)
       const y2 = Math.max(cropStart.y, cropEnd.y)
       const w = x2 - x1
       const h = y2 - y1
-      if (w > 10 && h > 10) {
+      if (fit && w > 10 && h > 10) {
+        // 右键拖动 → 框选区域存模板
         setCropRegion({ x: x1, y: y1, w, h })
         setSaveDialogOpen(true)
-      } else {
-        setCropStart(null)
-        setCropEnd(null)
+      } else if (fit) {
+        // 右键单击(未拖动) → 整帧存模板
+        setCropRegion({ x: 0, y: 0, w: fit.imgW, h: fit.imgH })
+        setSaveDialogOpen(true)
       }
-    } else if (!isCropping && mouseDownCoords.current) {
+      setCropStart(null)
+      setCropEnd(null)
+      mouseDownCoords.current = null
+      return
+    }
+    if (mouseDownCoords.current) {
       const coords = screenToPixel(e.clientX, e.clientY)
       if (coords) {
         if (onCoordClick) {
@@ -236,7 +233,7 @@ export default function PhonePreview({ onCoordClick }: Props) {
       }
     }
     mouseDownCoords.current = null
-  }, [isCropping, cropStart, cropEnd, screenToPixel, onCoordClick, setCoordinate, selectedSubId, addLog, armLinkEnabled, selectedDeviceId])
+  }, [isCropping, cropStart, cropEnd, getFit, screenToPixel, onCoordClick, setCoordinate, selectedSubId, addLog, armLinkEnabled, selectedDeviceId])
 
   const handleSaveCrop = async () => {
     if (!cropRegion || !saveName.trim()) return
@@ -292,9 +289,10 @@ export default function PhonePreview({ onCoordClick }: Props) {
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onContextMenu={(e) => e.preventDefault()}
         onMouseLeave={() => {
-          if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null }
           if (isCropping) { setIsCropping(false); setCropStart(null); setCropEnd(null) }
+          mouseDownCoords.current = null
         }}
         sx={{
           bgcolor: '#111',

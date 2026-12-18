@@ -41,7 +41,20 @@ async def lifespan(app: FastAPI):
 
     app.state.ocr_preload_task = asyncio.create_task(_preload_ocr())
 
-    logging.getLogger(__name__).info("Server started (OCR preloading in background)")
+    async def _preload_yolo() -> None:
+        try:
+            from app.vision import yolo_service
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(None, yolo_service.warmup)
+            logging.getLogger(__name__).info("YOLO model preloaded (background)")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logging.getLogger(__name__).warning("YOLO preload skipped: %s", e)
+
+    app.state.yolo_preload_task = asyncio.create_task(_preload_yolo())
+
+    logging.getLogger(__name__).info("Server started (OCR/YOLO preloading in background)")
     yield
     # Shutdown
     await device_manager.stop_heartbeat()
