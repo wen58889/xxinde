@@ -287,6 +287,14 @@ async def vision_action(
                 ],
             }
 
+        elif req.method == "yolo":
+            import asyncio
+
+            from app.vision import yolo_service
+            loop = asyncio.get_event_loop()
+            detections = await loop.run_in_executor(None, yolo_service.detect, screenshot, orientation)
+            return {"method": "yolo", "result": detections}
+
         else:
             raise HTTPException(400, f"Unknown vision method: {req.method}")
     except HTTPException:

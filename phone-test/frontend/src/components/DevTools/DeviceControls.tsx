@@ -169,6 +169,28 @@ export default function DeviceControls({ onOpenMatchDialog }: Props) {
     }
   })
 
+  const handleYOLO = withLoad('vision_yolo', async () => {
+    if (!selectedDeviceId) { addLog('请先选择设备', 'warn'); return }
+    addLog('YOLO: 目标检测中...', 'info')
+    try {
+      const res = await visionApi.inspect(selectedDeviceId, 'yolo', { orientation: orientation === '横屏' ? 'landscape' : 'portrait' }) as any
+      const targets = (res.result || []) as Array<{
+        label: string; x: number; y: number; w: number; h: number; kind?: string; confidence?: number
+      }>
+      if (targets.length > 0) {
+        setVisionTargets(targets)
+        addLog(`YOLO: 检测到 ${targets.length} 个目标`, 'success')
+      } else {
+        setVisionTargets([])
+        addLog('YOLO: 未检测到目标', 'warn')
+      }
+    } catch (e: unknown) {
+      setVisionTargets([])
+      const msg = e instanceof Error ? e.message : String(e)
+      addLog(`YOLO失败: ${msg}`, 'error')
+    }
+  })
+
   const handleOCR = withLoad('vision_ocr', async () => {
     if (!selectedDeviceId) { addLog('请先选择设备', 'warn'); return }
     addLog('识字: PaddleOCR识别中...', 'info')
@@ -276,6 +298,7 @@ export default function DeviceControls({ onOpenMatchDialog }: Props) {
           <CircleIcon sx={{ color: statusColor, fontSize: 16 }} />
         </Tooltip>
         {btn('识图', onOpenMatchDialog || handleDetectTargets, 'vision_icon')}
+        {btn('YOLO', handleYOLO, 'vision_yolo')}
         {btn('识字', handleOCR, 'vision_ocr')}
         {btn('刷新图像', handleRefreshImage, 'refresh_img')}
       </Box>

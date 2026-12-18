@@ -17,6 +17,9 @@ opencv-contrib-python==4.10.0.84
 #   GPU (CUDA 11.8): pip install paddlepaddle-gpu==3.2.2 -f https://www.paddlepaddle.org.cn/packages/stable/cu118/
 #   CPU:             pip install paddlepaddle==3.2.2
 paddleocr==3.7.0
+# YOLO 目标检测（依赖 GPU 版 torch；torch 需单独装 cu118，与本机 CUDA11.8 一致）：
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu118
+ultralytics==8.3.204
 scikit-image>=0.21.0
 aiosqlite>=0.20.0
 tencentcloud-sdk-python>=3.0.0

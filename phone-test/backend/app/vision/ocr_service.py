@@ -24,9 +24,13 @@ os.environ.setdefault("PADDLE_PDX_CPU_NUM_THREADS", "4")
 os.environ.setdefault("OMP_NUM_THREADS", "4")
 os.environ.setdefault("MKL_NUM_THREADS", "4")
 
-# Local model directories (offline, portable)
-_DET_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_medium_det"
-_REC_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_medium_rec"
+# 主模型 PP-OCRv6_small(速度快，适合22并发)；兜底 PP-OCRv6_medium(准确)
+_DET_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_small_det"
+_REC_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_small_rec"
+_MEDIUM_DET_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_medium_det"
+_MEDIUM_REC_MODEL_DIR = _MODELS_DIR / "official_models" / "PP-OCRv6_medium_rec"
+# small 无结果时是否用 medium 兜底(默认开启；显存不足会自动降级为仅 small)
+_OCR_FALLBACK_MEDIUM = os.environ.get("OCR_FALLBACK_MEDIUM", "1") not in ("0", "false", "False")
 
 try:
     import cv2
@@ -69,6 +73,8 @@ class OCRService:
                     cls._instance = super().__new__(cls)
                     cls._instance._initialized = False
                     cls._instance._infer_lock = threading.Lock()
+                    cls._instance._ocr_medium = None
+                    cls._instance._medium_failed = False
         return cls._instance
 
     @staticmethod
@@ -95,52 +101,68 @@ class OCRService:
             if self._initialized:
                 return
             try:
-                from paddleocr import PaddleOCR
-
-                # Use local model directories if they exist
-                det_dir = str(_DET_MODEL_DIR) if _DET_MODEL_DIR.exists() else None
-                rec_dir = str(_REC_MODEL_DIR) if _REC_MODEL_DIR.exists() else None
-
-                device, device_kwargs = self._detect_device()
-
-                kwargs: dict = dict(
-                    lang="ch",
-                    use_doc_orientation_classify=False,
-                    use_doc_unwarping=False,
-                    use_textline_orientation=False,
-                    device=device,
-                    text_det_limit_side_len=640,
-                    **device_kwargs,
+                self._ocr = self._build_ocr(
+                    "PP-OCRv6_small_det", _DET_MODEL_DIR,
+                    "PP-OCRv6_small_rec", _REC_MODEL_DIR,
                 )
-                if det_dir:
-                    kwargs["text_detection_model_dir"] = det_dir
-                if rec_dir:
-                    kwargs["text_recognition_model_dir"] = rec_dir
-
-                self._ocr = PaddleOCR(**kwargs)
-
-                # Detect API version: 3.x uses .predict(), 2.x uses .ocr()
                 self._use_predict_api = hasattr(self._ocr, "predict") and callable(
                     getattr(self._ocr, "predict", None)
                 )
                 self._initialized = True
-
-                api_ver = "3.x (.predict())" if self._use_predict_api else "2.x (.ocr())"
                 logger.info(
-                    "PaddleOCR loaded (PP-OCRv6_medium, device=%s, API=%s, local_det=%s, local_rec=%s)",
-                    device, api_ver, det_dir is not None, rec_dir is not None,
+                    "PaddleOCR loaded (主=PP-OCRv6_small, API=%s)",
+                    "3.x (.predict())" if self._use_predict_api else "2.x (.ocr())",
                 )
-
-                # Warm-up 已禁用：低显存机器(4GB且桌面占用高)上 GPU 预热推理可能 hang，
-                # 首次真实 OCR 略慢但不会阻塞启动与预加载完成。
-                # self._warmup()
-
             except ImportError:
                 logger.error("PaddleOCR not installed. Run: pip install paddlepaddle paddleocr")
                 raise
             except Exception as e:
                 logger.error("Failed to initialize PaddleOCR: %s", e)
                 raise
+
+    def _build_ocr(self, det_name, det_dir, rec_name, rec_dir):
+        """Build a PaddleOCR instance for a specific model (name must match dir)."""
+        from paddleocr import PaddleOCR
+        device, device_kwargs = self._detect_device()
+        kwargs: dict = dict(
+            lang="ch",
+            use_doc_orientation_classify=False,
+            use_doc_unwarping=False,
+            use_textline_orientation=False,
+            device=device,
+            text_det_limit_side_len=640,
+            **device_kwargs,
+        )
+        if det_dir and Path(det_dir).exists():
+            kwargs["text_detection_model_name"] = det_name
+            kwargs["text_detection_model_dir"] = str(det_dir)
+        if rec_dir and Path(rec_dir).exists():
+            kwargs["text_recognition_model_name"] = rec_name
+            kwargs["text_recognition_model_dir"] = str(rec_dir)
+        return PaddleOCR(**kwargs)
+
+    def _get_medium(self):
+        """Lazy-load medium as fallback. Returns None if disabled or load failed."""
+        if not _OCR_FALLBACK_MEDIUM or self._medium_failed:
+            return None
+        if self._ocr_medium is not None:
+            return self._ocr_medium
+        with self._init_lock:
+            if self._ocr_medium is not None:
+                return self._ocr_medium
+            if self._medium_failed:
+                return None
+            try:
+                self._ocr_medium = self._build_ocr(
+                    "PP-OCRv6_medium_det", _MEDIUM_DET_MODEL_DIR,
+                    "PP-OCRv6_medium_rec", _MEDIUM_REC_MODEL_DIR,
+                )
+                logger.info("PaddleOCR medium(兜底) loaded")
+                return self._ocr_medium
+            except Exception as e:  # noqa: BLE001
+                self._medium_failed = True
+                logger.warning("medium 兜底加载失败(显存不足?)，降级仅 small: %s", e)
+                return None
 
     def _warmup(self) -> None:
         """Run a dummy image through OCR to warm up the model."""
@@ -205,21 +227,30 @@ class OCRService:
         # Convert BGR to RGB for PaddleOCR
         img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
+        results = self._infer(img_rgb, scale, region, self._ocr)
+        if not results:
+            medium = self._get_medium()
+            if medium is not None and medium is not self._ocr:
+                logger.info("OCR: small 无结果, 用 medium 兜底重识别")
+                try:
+                    results = self._infer(img_rgb, scale, region, medium)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("medium 兜底推理失败, 保留 small 结果: %s", e)
+        return results
+
+    def _infer(self, img_rgb, scale, region, ocr) -> list[TextResult]:
+        """Run OCR inference with a specific PaddleOCR instance and parse boxes."""
         try:
-            # Thread-safe inference: PaddleOCR is NOT safe for concurrent calls
             with self._infer_lock:
                 if self._use_predict_api:
-                    # PaddleOCR 3.x API: .predict() yields dicts
                     raw_results = []
-                    for result in self._ocr.predict(img_rgb):
+                    for result in ocr.predict(img_rgb):
                         raw_results.append(result)
-                        break  # predict() yields per-image; we only have one
+                        break
                 else:
-                    # PaddleOCR 2.x API: .ocr() returns list of pages
-                    raw_results = self._ocr.ocr(img_rgb, cls=True)
+                    raw_results = ocr.ocr(img_rgb, cls=True)
 
             text_results: list[TextResult] = []
-
             if self._use_predict_api:
                 for result in raw_results:
                     rec_texts = result.get("rec_texts", [])
@@ -229,7 +260,6 @@ class OCRService:
                         if not text or not text.strip():
                             continue
                         conf = rec_scores[i] if i < len(rec_scores) else 0.0
-
                         if i < len(rec_polys):
                             pts = np.array(rec_polys[i], dtype=np.float32)
                             bx1 = float(pts[:, 0].min())
@@ -238,19 +268,15 @@ class OCRService:
                             by2 = float(pts[:, 1].max())
                         else:
                             bx1 = by1 = bx2 = by2 = 0.0
-
                         cx = (bx1 + bx2) / 2.0
                         cy = (by1 + by2) / 2.0
                         bw = bx2 - bx1
                         bh = by2 - by1
-
                         if scale < 1.0:
                             inv = 1.0 / scale
                             cx *= inv; cy *= inv; bw *= inv; bh *= inv
-
                         if region:
                             cx += region[0]; cy += region[1]
-
                         text_results.append(TextResult(
                             text=text.strip(), x=cx, y=cy, w=bw, h=bh,
                             confidence=float(conf),
@@ -261,34 +287,28 @@ class OCRService:
                         box, (text, conf) = line
                         if not text or not text.strip():
                             continue
-                        # box is [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
                         pts = np.array(box, dtype=np.float32)
                         bx1 = float(pts[:, 0].min())
                         by1 = float(pts[:, 1].min())
                         bx2 = float(pts[:, 0].max())
                         by2 = float(pts[:, 1].max())
-
                         cx = (bx1 + bx2) / 2.0
                         cy = (by1 + by2) / 2.0
                         bw = bx2 - bx1
                         bh = by2 - by1
-
                         if scale < 1.0:
                             inv = 1.0 / scale
                             cx *= inv; cy *= inv; bw *= inv; bh *= inv
-
                         if region:
                             cx += region[0]; cy += region[1]
-
                         text_results.append(TextResult(
                             text=text.strip(), x=cx, y=cy, w=bw, h=bh,
                             confidence=float(conf),
                         ))
+            return text_results
         except Exception as e:
             logger.error("PaddleOCR inference failed: %s", e, exc_info=True)
             raise
-
-        return text_results
 
     def find_text(
         self,
