@@ -164,6 +164,14 @@ export default function TemplateMatchDialog({ open, onClose, onMatchResults }: P
       open={open}
       onClose={onClose}
       maxWidth={false}
+      sx={{
+        '& .MuiDialog-container': {
+          justifyContent: 'flex-end',
+          alignItems: 'flex-start',
+          pt: 2,
+          pr: 2,
+        },
+      }}
       PaperProps={{
         sx: {
           bgcolor: '#1e2a3a',
